@@ -1,0 +1,815 @@
+# Pruebas de la API del videojuego (extensión REST Client de VS Code)
+#
+# Antes de empezar:
+#   1. Detener el servidor.
+#   2. Borrar database/juego.db (así los ids empiezan en 1).
+#   3. Iniciar con: npm run dev
+# Enviar cada petición con "Send Request", de arriba hacia abajo y en orden.
+#
+# Con la base vacía los ids salen así:
+#   jugadores: sebastian 1, ana 2, carlos 3
+#   personajes: Thorin 1, Zyra 2, Legolas 3, Pip 4
+#   partidas: 1 (10 turnos), 2 (invitación y rendición), 3 (cancelada), 4 (tope de curación)
+
+@url = http://localhost:3000/api
+@game1 = 1
+@game2 = 2
+@game3 = 3
+@game4 = 4
+
+
+################################################################
+# PARTE 1: REGISTRO Y LOGIN
+################################################################
+
+### 1.1 Servidor funcionando
+# Esperado: 200 { "message": "API del videojuego funcionando" }
+GET http://localhost:3000/
+
+
+### 1.2 Registrar a sebastian
+# Esperado: 201 y player con id 1
+POST {{url}}/register
+Content-Type: application/json
+
+{ "username": "sebastian", "email": "sebastian@correo.com", "password": "123456" }
+
+
+### 1.3 Registrar a ana
+# Esperado: 201 y player con id 2
+POST {{url}}/register
+Content-Type: application/json
+
+{ "username": "ana", "email": "ana@correo.com", "password": "123456" }
+
+
+### 1.4 Registrar a carlos
+# Esperado: 201 y player con id 3
+POST {{url}}/register
+Content-Type: application/json
+
+{ "username": "carlos", "email": "carlos@correo.com", "password": "123456" }
+
+
+### 1.5 ERROR: registrar de nuevo a sebastian
+# Esperado: 409 "El username o el email ya están registrados"
+POST {{url}}/register
+Content-Type: application/json
+
+{ "username": "sebastian", "email": "sebastian@correo.com", "password": "123456" }
+
+
+### 1.6 ERROR: registro con campos faltantes
+# Esperado: 400 "Todos los campos son obligatorios"
+POST {{url}}/register
+Content-Type: application/json
+
+{ "username": "pedro" }
+
+
+### 1.7 ERROR: contraseña corta
+# Esperado: 400 "La contraseña debe tener mínimo 6 caracteres"
+POST {{url}}/register
+Content-Type: application/json
+
+{ "username": "pedro", "email": "pedro@correo.com", "password": "123" }
+
+
+### 1.8 Login sebastian
+# Esperado: 200 con token
+# @name loginSebastian
+POST {{url}}/login
+Content-Type: application/json
+
+{ "email": "sebastian@correo.com", "password": "123456" }
+
+
+### 1.9 Login ana
+# Esperado: 200 con token
+# @name loginAna
+POST {{url}}/login
+Content-Type: application/json
+
+{ "email": "ana@correo.com", "password": "123456" }
+
+
+### 1.10 Login carlos
+# Esperado: 200 con token
+# @name loginCarlos
+POST {{url}}/login
+Content-Type: application/json
+
+{ "email": "carlos@correo.com", "password": "123456" }
+
+
+### Tokens (esto no se envía, solo define las variables)
+# Si no se llenan solos, copiar el token de cada login y pegarlo aquí a mano.
+@tokenSebastian = {{loginSebastian.response.body.token}}
+@tokenAna = {{loginAna.response.body.token}}
+@tokenCarlos = {{loginCarlos.response.body.token}}
+
+
+### 1.11 ERROR: login con contraseña incorrecta
+# Esperado: 401 "Email o contraseña incorrectos"
+POST {{url}}/login
+Content-Type: application/json
+
+{ "email": "sebastian@correo.com", "password": "999999" }
+
+
+### 1.12 ERROR: ruta protegida sin token
+# Esperado: 401 "Token requerido"
+GET {{url}}/players
+
+
+### 1.13 ERROR: token falso
+# Esperado: 401 "Token inválido o expirado"
+GET {{url}}/players
+Authorization: Bearer esto.no.es.un.token
+
+
+################################################################
+# PARTE 2: JUGADORES
+################################################################
+
+### 2.1 Listar jugadores
+# Esperado: 200, arreglo con 3 jugadores, sin password ni email
+GET {{url}}/players
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 2.2 Mi propio perfil
+# Esperado: 200, incluye email
+GET {{url}}/players/1
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 2.3 Perfil de otro jugador
+# Esperado: 200, NO incluye email
+GET {{url}}/players/2
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 2.4 ERROR: jugador que no existe
+# Esperado: 404 "Jugador no encontrado"
+GET {{url}}/players/99
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 2.5 Actualizar mi perfil
+# Esperado: 200 "Perfil actualizado correctamente"
+PUT {{url}}/players/1
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "email": "sebastian.martinez@correo.com" }
+
+
+### 2.6 ERROR: editar el perfil de otro
+# Esperado: 403 "Solo puedes editar tu propio perfil"
+PUT {{url}}/players/2
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "username": "hackeado" }
+
+
+### 2.7 ERROR: actualizar sin enviar campos
+# Esperado: 400 "Envía al menos un campo para actualizar"
+PUT {{url}}/players/1
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{}
+
+
+### 2.8 Estadísticas iniciales
+# Esperado: 200 wins 0, losses 0, games_played 0, win_rate 0
+GET {{url}}/players/1/statistics
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 2.9 ERROR: estadísticas de jugador que no existe
+# Esperado: 404 "Jugador no encontrado"
+GET {{url}}/players/99/statistics
+Authorization: Bearer {{tokenSebastian}}
+
+
+################################################################
+# PARTE 3: PERSONAJES
+################################################################
+
+### 3.1 Sebastian crea a Thorin
+# Esperado: 201, id 1, level 1
+POST {{url}}/characters
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "name": "Thorin", "class": "guerrero", "hp": 120, "attack": 25, "defense": 15, "speed": 10 }
+
+
+### 3.2 Ana crea a Zyra
+# Esperado: 201, id 2
+POST {{url}}/characters
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "name": "Zyra", "class": "mago", "hp": 80, "attack": 30, "defense": 5, "speed": 14 }
+
+
+### 3.3 Carlos crea a Legolas
+# Esperado: 201, id 3
+POST {{url}}/characters
+Authorization: Bearer {{tokenCarlos}}
+Content-Type: application/json
+
+{ "name": "Legolas", "class": "arquero", "hp": 90, "attack": 20, "defense": 10, "speed": 18 }
+
+
+### 3.4 Sebastian crea a Pip (se usa en la parte 7)
+# Esperado: 201, id 4
+POST {{url}}/characters
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "name": "Pip", "class": "guerrero", "hp": 50, "attack": 5, "defense": 1, "speed": 1 }
+
+
+### 3.5 Listar mis personajes
+# Esperado: 200, solo Thorin y Pip (no aparecen Zyra ni Legolas)
+GET {{url}}/characters
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 3.6 Ver un personaje mío
+# Esperado: 200, Thorin
+GET {{url}}/characters/1
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 3.7 ERROR: ver el personaje de otro
+# Esperado: 403 "Este personaje no es tuyo"
+GET {{url}}/characters/2
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 3.8 ERROR: personaje que no existe
+# Esperado: 404 "Personaje no encontrado"
+GET {{url}}/characters/99
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 3.9 ERROR: clase inválida
+# Esperado: 400 "Clase no válida. Usa: guerrero, mago o arquero"
+POST {{url}}/characters
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "name": "Bardo", "class": "bardo", "hp": 100, "attack": 20, "defense": 10, "speed": 10 }
+
+
+### 3.10 ERROR: vida fuera de rango
+# Esperado: 400 "La vida debe ser un número entero entre 50 y 200"
+POST {{url}}/characters
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "name": "Gigante", "class": "guerrero", "hp": 500, "attack": 20, "defense": 10, "speed": 10 }
+
+
+### 3.11 ERROR: nombre vacío
+# Esperado: 400 "El nombre es obligatorio"
+POST {{url}}/characters
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "name": "", "class": "guerrero", "hp": 100, "attack": 20, "defense": 10, "speed": 10 }
+
+
+### 3.12 Actualizar Thorin con los mismos valores (no cambia nada)
+# Esperado: 200 "Personaje actualizado correctamente"
+PUT {{url}}/characters/1
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "name": "Thorin", "class": "guerrero", "hp": 120, "attack": 25, "defense": 15, "speed": 10 }
+
+
+### 3.13 ERROR: editar el personaje de otro
+# Esperado: 403 "Este personaje no es tuyo"
+PUT {{url}}/characters/2
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "name": "Zyra hackeada", "class": "mago", "hp": 200, "attack": 50, "defense": 30, "speed": 30 }
+
+
+### 3.14 ERROR: borrar el personaje de otro
+# Esperado: 403 "Este personaje no es tuyo"
+DELETE {{url}}/characters/2
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 3.15 Carlos crea un personaje temporal
+# Esperado: 201, id 5
+POST {{url}}/characters
+Authorization: Bearer {{tokenCarlos}}
+Content-Type: application/json
+
+{ "name": "Temporal", "class": "arquero", "hp": 60, "attack": 10, "defense": 5, "speed": 5 }
+
+
+### 3.16 Carlos borra el personaje temporal
+# Esperado: 200 "Personaje eliminado correctamente"
+DELETE {{url}}/characters/5
+Authorization: Bearer {{tokenCarlos}}
+
+
+################################################################
+# PARTE 4: PARTIDA 1 (flujo completo de 10 turnos)
+################################################################
+
+### 4.1 Sebastian crea una partida abierta con Thorin
+# Esperado: 201, status pendiente, player2 null, hp de Thorin 120
+POST {{url}}/games
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "character_id": 1 }
+
+
+### 4.2 ERROR: crear partida con el personaje de otro
+# Esperado: 403 "Este personaje no es tuyo"
+POST {{url}}/games
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "character_id": 2 }
+
+
+### 4.3 ERROR: crear partida sin character_id
+# Esperado: 400 "character_id es obligatorio"
+POST {{url}}/games
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{}
+
+
+### 4.4 Ana consulta las partidas disponibles
+# Esperado: 200, aparece la partida 1 pendiente
+GET {{url}}/games
+Authorization: Bearer {{tokenAna}}
+
+
+### 4.5 ERROR: sebastian se une a su propia partida
+# Esperado: 400 "No puedes unirte a tu propia partida"
+POST {{url}}/games/{{game1}}/join
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "character_id": 1 }
+
+
+### 4.6 ERROR: sebastian intenta jugar con la partida pendiente
+# Esperado: 409 "La partida no está en curso"
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "action": "attack" }
+
+
+### 4.7 ERROR: ana se une con el personaje de otro
+# Esperado: 403 "Este personaje no es tuyo"
+POST {{url}}/games/{{game1}}/join
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "character_id": 1 }
+
+
+### 4.8 Ana se une con Zyra
+# Esperado: 200 "Te uniste a la partida. Empieza ana"
+# status en_curso, current_turn 2, turn_number 1, hp Thorin 120, hp Zyra 80
+POST {{url}}/games/{{game1}}/join
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "character_id": 2 }
+
+
+### 4.9 Ver el estado de la partida
+# Esperado: 200, en_curso, current_turn 2
+GET {{url}}/games/{{game1}}
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 4.10 ERROR: carlos intenta unirse a la partida en curso
+# Esperado: 409 "La partida ya no está disponible"
+POST {{url}}/games/{{game1}}/join
+Authorization: Bearer {{tokenCarlos}}
+Content-Type: application/json
+
+{ "character_id": 3 }
+
+
+### 4.11 ERROR: jugar sin token
+# Esperado: 401 "Token requerido"
+POST {{url}}/games/{{game1}}/actions
+Content-Type: application/json
+
+{ "action": "attack" }
+
+
+### 4.12 ERROR: carlos juega sin participar
+# Esperado: 403 "No participas en esta partida"
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenCarlos}}
+Content-Type: application/json
+
+{ "action": "attack" }
+
+
+### 4.13 ERROR: sebastian juega fuera de turno
+# Esperado: 403 "No es tu turno"
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "action": "attack" }
+
+
+### 4.14 ERROR: ana manda una acción inventada
+# Esperado: 400 "Acción no válida. Usa: attack, defend, special o heal"
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "action": "dance" }
+
+
+### 4.15 ERROR: ana intenta curarse con la vida llena
+# Esperado: 400 "Tu vida ya está al máximo". Sigue siendo el turno de ana
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "action": "heal" }
+
+
+### TURNO 1: ana ataca
+# Esperado: value 23, Thorin 97, Zyra 80, current_turn 1, turn_number 2
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "action": "attack" }
+
+
+### ERROR: ana juega dos veces seguidas
+# Esperado: 403 "No es tu turno"
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "action": "attack" }
+
+
+### TURNO 2: sebastian usa la habilidad especial (Golpe Brutal)
+# Esperado: value 35, Thorin 97, Zyra 45, current_turn 2
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "action": "special" }
+
+
+### TURNO 3: ana usa la habilidad especial (Bola de Fuego, ignora defensa)
+# Esperado: value 60, Thorin 37, Zyra 45, current_turn 1
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "action": "special" }
+
+
+### TURNO 4: sebastian se defiende
+# Esperado: value 0, Thorin 37, player1.defending true, current_turn 2
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "action": "defend" }
+
+
+### TURNO 5: ana ataca a Thorin que se defiende
+# Esperado: value 11 (el daño 23 se divide a la mitad), Thorin 26, Zyra 45
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "action": "attack" }
+
+
+### TURNO 6: sebastian se cura
+# Esperado: value 24, Thorin 50, player1.defending vuelve a false
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "action": "heal" }
+
+
+### TURNO 7: ana ataca
+# Esperado: value 23 (ya no hay defensa), Thorin 27, Zyra 45
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "action": "attack" }
+
+
+### TURNO 8: sebastian ataca
+# Esperado: value 23, Thorin 27, Zyra 22
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "action": "attack" }
+
+
+### TURNO 9: ana ataca
+# Esperado: value 23, Thorin 4, Zyra 22
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "action": "attack" }
+
+
+### TURNO 10: sebastian remata con la habilidad especial
+# Esperado: value 35, Zyra 0, status finalizada, winner_id 1, current_turn null
+# Mensaje: "Thorin usa Golpe Brutal y causa 35 de daño. Zyra quedó fuera de combate y la partida terminó"
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "action": "special" }
+
+
+### ERROR: jugar en la partida ya finalizada
+# Esperado: 409 "La partida no está en curso"
+POST {{url}}/games/{{game1}}/actions
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "action": "attack" }
+
+
+### 4.16 Estado final de la partida
+# Esperado: finalizada, winner_id 1, Thorin 4, Zyra 0
+GET {{url}}/games/{{game1}}
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 4.17 Historial
+# Esperado: arreglo con 10 acciones en orden, turn_number del 1 al 10
+# acciones: attack, special, special, defend, attack, heal, attack, attack, attack, special
+# values: 23, 35, 60, 0, 11, 24, 23, 23, 23, 35
+GET {{url}}/games/{{game1}}/history
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 4.18 Estadísticas de sebastian
+# Esperado: wins 1, losses 0, games_played 1, win_rate 100
+GET {{url}}/players/1/statistics
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 4.19 Estadísticas de ana
+# Esperado: wins 0, losses 1, games_played 1, win_rate 0
+GET {{url}}/players/2/statistics
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 4.20 ERROR: rendirse en una partida ya terminada
+# Esperado: 409 "La partida ya terminó"
+POST {{url}}/games/{{game1}}/finish
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 4.21 ERROR: borrar a Thorin, que ya jugó
+# Esperado: 409 "No puedes eliminar un personaje que ya participó en partidas"
+DELETE {{url}}/characters/1
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 4.22 ERROR: historial de partida que no existe
+# Esperado: 404 "Partida no encontrada"
+GET {{url}}/games/99/history
+Authorization: Bearer {{tokenSebastian}}
+
+
+################################################################
+# PARTE 5: PARTIDA 2 (invitación y rendición)
+################################################################
+
+### 5.1 ERROR: invitarse a uno mismo
+# Esperado: 400 "No puedes invitarte a ti mismo"
+POST {{url}}/games
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "character_id": 1, "opponent_id": 1 }
+
+
+### 5.2 ERROR: invitar a un jugador que no existe
+# Esperado: 404 "El oponente no existe"
+POST {{url}}/games
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "character_id": 1, "opponent_id": 99 }
+
+
+### 5.3 Sebastian invita a ana con Thorin
+# Esperado: 201, status pendiente, player2 es ana con character_id null y hp null
+POST {{url}}/games
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "character_id": 1, "opponent_id": 2 }
+
+
+### 5.4 ERROR: editar a Thorin mientras está en una partida pendiente
+# Esperado: 409 "No puedes editar un personaje que está en una partida pendiente o en curso"
+PUT {{url}}/characters/1
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "name": "Thorin", "class": "guerrero", "hp": 120, "attack": 25, "defense": 15, "speed": 10 }
+
+
+### 5.5 ERROR: carlos intenta aceptar la invitación de ana
+# Esperado: 403 "Esta partida es una invitación para otro jugador"
+POST {{url}}/games/{{game2}}/join
+Authorization: Bearer {{tokenCarlos}}
+Content-Type: application/json
+
+{ "character_id": 3 }
+
+
+### 5.6 Ana ve su invitación en la lista
+# Esperado: 200, aparece la partida 2
+GET {{url}}/games?status=pendiente
+Authorization: Bearer {{tokenAna}}
+
+
+### 5.7 Ana acepta la invitación con Zyra
+# Esperado: 200 "Te uniste a la partida. Empieza ana", en_curso, current_turn 2
+POST {{url}}/games/{{game2}}/join
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "character_id": 2 }
+
+
+### 5.8 Ana ataca una vez
+# Esperado: value 23, Thorin 97
+POST {{url}}/games/{{game2}}/actions
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "action": "attack" }
+
+
+### 5.9 Sebastian se rinde
+# Esperado: 200 "Te rendiste. La partida terminó", finalizada, winner_id 2
+POST {{url}}/games/{{game2}}/finish
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 5.10 Historial de la partida 2
+# Esperado: 2 acciones: attack de ana y surrender de sebastian (value 0)
+GET {{url}}/games/{{game2}}/history
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 5.11 Estadísticas de sebastian después de rendirse
+# Esperado: wins 1, losses 1, games_played 2, win_rate 50
+GET {{url}}/players/1/statistics
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 5.12 Estadísticas de ana
+# Esperado: wins 1, losses 1, games_played 2, win_rate 50
+GET {{url}}/players/2/statistics
+Authorization: Bearer {{tokenSebastian}}
+
+
+################################################################
+# PARTE 6: PARTIDA 3 (cancelar)
+################################################################
+
+### 6.1 Sebastian crea una partida abierta
+# Esperado: 201, pendiente
+POST {{url}}/games
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "character_id": 1 }
+
+
+### 6.2 ERROR: ana intenta cancelar una partida en la que no participa
+# Esperado: 403 "No participas en esta partida"
+POST {{url}}/games/{{game3}}/finish
+Authorization: Bearer {{tokenAna}}
+
+
+### 6.3 Sebastian cancela su partida
+# Esperado: 200 "Partida cancelada", status cancelada
+POST {{url}}/games/{{game3}}/finish
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 6.4 ERROR: cancelar otra vez
+# Esperado: 409 "La partida ya terminó"
+POST {{url}}/games/{{game3}}/finish
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 6.5 ERROR: ana intenta unirse a la partida cancelada
+# Esperado: 409 "La partida ya no está disponible"
+POST {{url}}/games/{{game3}}/join
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "character_id": 2 }
+
+
+### 6.6 Filtrar partidas canceladas
+# Esperado: 200, solo la partida 3
+GET {{url}}/games?status=cancelada
+Authorization: Bearer {{tokenSebastian}}
+
+
+### 6.7 ERROR: filtro con estado inválido
+# Esperado: 400 "Estado no válido. Usa: pendiente, en_curso, finalizada o cancelada"
+GET {{url}}/games?status=volando
+Authorization: Bearer {{tokenSebastian}}
+
+
+################################################################
+# PARTE 7: PARTIDA 4 (la vida nunca supera el máximo)
+################################################################
+
+### 7.1 Ana crea una partida con Zyra
+# Esperado: 201, pendiente
+POST {{url}}/games
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "character_id": 2 }
+
+
+### 7.2 Sebastian se une con Pip
+# Esperado: 200, en_curso. Pip tiene velocidad 1 (menor que 14), así que empieza ana (current_turn 2)
+POST {{url}}/games/{{game4}}/join
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "character_id": 4 }
+
+
+### 7.3 Ana ataca a Pip
+# Esperado: value 30, Pip 20 de 50
+POST {{url}}/games/{{game4}}/actions
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "action": "attack" }
+
+
+### 7.4 Pip ataca a Zyra
+# Esperado: value 3 (5 menos la mitad de la defensa 5), Zyra 77 de 80
+POST {{url}}/games/{{game4}}/actions
+Authorization: Bearer {{tokenSebastian}}
+Content-Type: application/json
+
+{ "action": "attack" }
+
+
+### 7.5 Ana se cura
+# Esperado: value 3 (no 16), Zyra queda en 80, nunca pasa de max_hp
+POST {{url}}/games/{{game4}}/actions
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "action": "heal" }
+
+
+### 7.6 Historial de la partida 4
+# Esperado: 3 acciones: attack 30, attack 3, heal 3
+GET {{url}}/games/{{game4}}/history
+Authorization: Bearer {{tokenAna}}
