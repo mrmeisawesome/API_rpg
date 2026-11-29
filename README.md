@@ -1,3 +1,5 @@
+## Sebastian Martinez Orejarena
+
 API REST de videojuego RPG por turnos con Node.js, Express y SQLite.
 
 ## Requisitos
